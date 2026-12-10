@@ -30,6 +30,8 @@ public class PyReflectedField extends PyObject {
             if (iself == null) {
                 iself = self;
             }
+        } else {
+            JavaClassAccess.authorizeFieldAccess(field);
         }
         Object value;
 
@@ -53,6 +55,8 @@ public class PyReflectedField extends PyObject {
             if (iself == null) {
                 iself = self;
             }
+        } else {
+            JavaClassAccess.authorizeFieldAccess(field);
         }
         Object fvalue = Py.tojava(value, field.getType());
 

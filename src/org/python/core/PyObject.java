@@ -180,6 +180,7 @@ public class PyObject implements Serializable {
             throw Py.SystemError(
                     "Automatic proxy initialization should only occur on proxy classes");
         }
+        JavaClassAccess.authorizeConstruction(c);
         PyProxy proxy;
         Object[] previous = ThreadContext.initializingProxy.get();
         ThreadContext.initializingProxy.set(new Object[] {this});
