@@ -2162,6 +2162,9 @@ public class PyType extends PyObject implements Serializable, Traverseproc {
 
     // name must be interned
     final PyObject type___findattr_ex__(String name) {
+        if (this instanceof PyJavaType) {
+            JavaClassAccess.authorizeTypeAttribute(this, name);
+        }
         PyType metatype = getType();
         PyObject metaattr = metatype.lookup(name);
         boolean get = false;

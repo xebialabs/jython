@@ -187,6 +187,7 @@ public class PyReflectedFunction extends PyObject implements Traverseproc {
             match = varargMatch;
             callData = varargData;
         }
+        JavaClassAccess.authorizeInvocation(match);
         Object cself = callData.self;
         Method m = (Method)match.method;
 

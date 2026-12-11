@@ -1131,6 +1131,11 @@ public class imp {
      * <p>
      * The case {@code mod!=null} supports circumstances in which the module sought may be found as
      * an attribute of a parent module.
+     * <p>
+     * Every entry this method selects for {@code fullName} passes
+     * {@link JavaClassAccess#authorizeImport(String, PyObject)} before it is published or returned,
+     * with the import lock held by the caller. A refusal raises {@code ImportError} at once, so it
+     * is never mistaken for a missing module that the caller would look for elsewhere.
      *
      * @param mod if not {@code null}, a package where the module may be an attribute.
      * @param parentName parent name of the module. (Buffer is appended with "." and {@code name}.
@@ -1152,7 +1157,7 @@ public class imp {
         PyObject modules = Py.getSystemState().modules;
         PyObject ret = modules.__finditem__(fullName);
         if (ret != null) {
-            return ret;
+            return JavaClassAccess.authorizeImport(fullName, ret);
         }
 
         if (mod == null) {
@@ -1167,16 +1172,19 @@ public class imp {
             // Maybe this is a Java package: full name from the import and maybe classes to import
             if (JavaImportHelper.tryAddPackage(outerFullName, fromlist)) {
                 // The action has already added it to sys.modules
-                ret = modules.__finditem__(fullName);
+                ret = JavaClassAccess.authorizeImport(fullName, modules.__finditem__(fullName));
             }
             return ret;
         }
 
         // The find operation may have added to sys.modules the module object we seek.
         if (modules.__finditem__(fullName) == null) {
+            // Authorize before publishing, so that a refused class is not added to sys.modules.
+            JavaClassAccess.authorizeImport(fullName, ret);
             modules.__setitem__(fullName, ret);     // Nope, add it
         } else {
-            ret = modules.__finditem__(fullName);   // Yep, return that instead
+            // Yep, return that instead
+            ret = JavaClassAccess.authorizeImport(fullName, modules.__finditem__(fullName));
         }
 
         // On OSX we currently have to monkeypatch setuptools.command.easy_install.
