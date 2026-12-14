@@ -35,19 +35,38 @@ public class TypeAuthorizationTest extends TestCase {
 
         final List<String> calls = Collections.synchronizedList(new ArrayList<String>());
         volatile Set<Class<?>> denied = Collections.emptySet();
+        /** The operations refused for {@link #denied} classes; {@code null} refuses every operation. */
+        volatile Set<Operation> deniedOperations;
         final ThreadLocal<Set<Class<?>>> deniedOnThread = new ThreadLocal<>();
 
         @Override
         public String authorize(Operation operation, String name, Class<?> javaClass) {
             calls.add(operation.name() + " " + name + " " + javaClass.getName());
             Set<Class<?>> set = deniedOnThread.get() != null ? deniedOnThread.get() : denied;
-            return set.contains(javaClass) ? "denied " + javaClass.getName() : null;
+            Set<Operation> operations = deniedOperations;
+            boolean refused = set.contains(javaClass) && (operations == null || operations.contains(operation));
+            return refused ? "denied " + javaClass.getName() : null;
         }
 
         void reset() {
             calls.clear();
             denied = Collections.emptySet();
+            deniedOperations = null;
             deniedOnThread.remove();
+        }
+
+        /** The classes of the recorded calls for {@code operation}, in call order. */
+        List<String> targets(Operation operation) {
+            List<String> targets = new ArrayList<>();
+            synchronized (calls) {
+                for (String call : calls) {
+                    String[] parts = call.split(" ");
+                    if (parts[0].equals(operation.name())) {
+                        targets.add(parts[2]);
+                    }
+                }
+            }
+            return targets;
         }
 
         Set<String> operations() {
@@ -114,6 +133,9 @@ public class TypeAuthorizationTest extends TestCase {
                 // constructors, also of Python subclasses and Java PyObject types
                 "ctor.noArgs", "ctor.args", "ctor.dunderCall", "ctor.subclass", "ctor.subclassInit",
                 "ctor.subclassSuper",
+                // Python subclasses at any depth construct their first Java base, implicitly or explicitly
+                "ctor.multiLevel", "ctor.multiLevelImplicitInit", "ctor.multiLevelExplicitInit",
+                "ctor.multiLevelInheritedInit", "ctor.threeLevels",
                 // inherited static members are authorized against their declaring class
                 "inherited.staticMethod", "inherited.field",
                 // previously resolved members are authorized at use
@@ -138,7 +160,9 @@ public class TypeAuthorizationTest extends TestCase {
                 // Python type metadata
                 "meta.name", "meta.module", "meta.repr", "meta.isinstance", "meta.issubclass", "meta.mro", "meta.dict",
                 // a nested type is authorized against its own class; a Java subclass against its own class
-                "resolved.nested", "inherited.constructor",
+                "resolved.nested", "inherited.constructor", "ctor.javaSubclassSubclass",
+                // proxies that only implement interfaces construct no Java type
+                "ctor.interfaceOnly", "ctor.interfaceOnlyMultiLevel",
                 // reflection through a previously resolved java.lang.Class method, and instance members
                 "resolved.classReflection", "instance.method", "instance.field"}) {
             assertEquals(key, permitted.get(key), results.get(key));
@@ -156,6 +180,8 @@ public class TypeAuthorizationTest extends TestCase {
         Map<String, String> results = runDenying(PyFixture.class, Child.class);
         assertEquals("SecurityException:denied " + PyFixture.class.getName(), results.get("ctor.pyObject"));
         assertEquals("SecurityException:denied " + Child.class.getName(), results.get("inherited.constructor"));
+        assertEquals("SecurityException:denied " + Child.class.getName(), results.get("ctor.javaSubclassSubclass"));
+        assertEquals("ok:SubSub", results.get("ctor.multiLevel"));
         // The inherited static members are declared by Fixture, which is permitted.
         assertEquals("SecurityException:denied " + Child.class.getName(), results.get("inherited.staticMethod"));
         assertEquals("ok:static", results.get("attr.staticMethod"));
@@ -178,6 +204,58 @@ public class TypeAuthorizationTest extends TestCase {
                 "CONSTRUCTOR __init__ " + fixture,
                 "TYPE_ATTRIBUTE staticMethod " + child,
                 "STATIC_METHOD staticMethod " + fixture), lines(calls.toArray(new String[0])));
+    }
+
+    /**
+     * The construction of a Python subclass is authorized against the first Java class that is not a Jython proxy,
+     * however many Python classes (each with its own proxy) lie in between, and whichever path initializes the proxy.
+     */
+    public void testConstructionIsAuthorizedAgainstTheFirstJavaBaseOfAProxyChain() {
+        Map<String, List<String>> targets = constructionTargets("SubSub()", "SubSubSub()", "SubSubInit()",
+                "SubSubExplicit()", "SubSubSuper()", "ChildSub()", "Task()", "SubTask()");
+        String fixture = Fixture.class.getName();
+        String child = Child.class.getName();
+        for (String expression : new String[] {"SubSub()", "SubSubSub()", "SubSubInit()", "SubSubExplicit()",
+                "SubSubSuper()"}) {
+            List<String> classes = targets.get(expression);
+            assertFalse(expression, classes.isEmpty());
+            assertEquals(expression + " " + classes, Collections.singleton(fixture), new HashSet<>(classes));
+        }
+        assertEquals(Collections.singletonList(child), targets.get("ChildSub()"));
+        assertEquals(Collections.emptyList(), targets.get("Task()"));
+        assertEquals(Collections.emptyList(), targets.get("SubTask()"));
+    }
+
+    private static Map<String, List<String>> constructionTargets(String... expressions) {
+        Map<String, List<String>> targets = new TreeMap<>();
+        PythonInterpreter interpreter = new PythonInterpreter(null, new PySystemState());
+        try {
+            interpreter.exec(TypeAuthorizationScenarios.PRELUDE);
+            for (String expression : expressions) {
+                AUTHORIZER.calls.clear();
+                interpreter.eval(expression);
+                targets.put(expression, AUTHORIZER.targets(JavaClassAuthorizer.Operation.CONSTRUCTOR));
+            }
+        } finally {
+            interpreter.cleanup();
+        }
+        return targets;
+    }
+
+    /** A refusal of CONSTRUCTOR alone refuses construction; imports and type attributes of the class stay permitted. */
+    public void testConstructionIsRefusedByTheConstructorOperationAlone() {
+        AUTHORIZER.deniedOperations = Collections.singleton(JavaClassAuthorizer.Operation.CONSTRUCTOR);
+        Map<String, String> results = runDenying(Fixture.class);
+        for (String key : new String[] {"ctor.noArgs", "ctor.subclass", "ctor.subclassInit", "ctor.subclassSuper",
+                "ctor.multiLevel", "ctor.multiLevelImplicitInit", "ctor.multiLevelExplicitInit",
+                "ctor.multiLevelInheritedInit", "ctor.threeLevels"}) {
+            assertEquals(key, DENIED, results.get(key));
+        }
+        Map<String, String> permitted = TypeAuthorizationScenarios.expected();
+        for (String key : new String[] {"attr.staticMethod", "attr.field", "resolved.staticMethod",
+                "ctor.javaSubclassSubclass", "ctor.interfaceOnly", "ctor.interfaceOnlyMultiLevel"}) {
+            assertEquals(key, permitted.get(key), results.get(key));
+        }
     }
 
     public void testTypeMetadataDoesNotReachTheAuthorizer() {

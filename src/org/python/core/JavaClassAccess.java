@@ -116,8 +116,10 @@ public final class JavaClassAccess {
 
     /**
      * Enforcement for invoking a constructor declared by {@code javaClass}. For a Jython proxy class, which
-     * Jython generates for a Python subclass of Java types, the class whose constructor matters is the Java superclass
-     * the proxy extends; a proxy that only implements interfaces extends {@code Object} and constructs no Java type.
+     * Jython generates for a Python subclass of Java types, the class whose constructor matters is the first Java
+     * class in its superclass chain that is not itself a proxy: the proxy of a Python subclass of a Python subclass
+     * extends the proxy of its Python base. A proxy chain that only implements interfaces ends at {@code Object} and
+     * constructs no Java type. A Java class that is not a proxy is authorized as itself.
      *
      * @throws PyException wrapping a {@link SecurityException} if the authorizer refuses
      */
@@ -126,13 +128,23 @@ public final class JavaClassAccess {
         if (authorizer == null || javaClass == null) {
             return;
         }
-        if (PyProxy.class.isAssignableFrom(javaClass)) {
-            javaClass = javaClass.getSuperclass();
-            if (javaClass == null || javaClass == Object.class) {
-                return;
-            }
+        javaClass = firstJavaBase(javaClass);
+        if (javaClass == null || javaClass == Object.class) {
+            return;
         }
         enforce(authorizer, Operation.CONSTRUCTOR, "__init__", javaClass);
+    }
+
+    /**
+     * {@code javaClass}, or for a proxy class the first superclass that is not a proxy. Proxies are identified as
+     * Jython's construction machinery identifies them ({@link PyObject#proxyInit()},
+     * {@link PyReflectedConstructor}): by {@link PyProxy}, which every generated proxy class implements.
+     */
+    private static Class<?> firstJavaBase(Class<?> javaClass) {
+        while (javaClass != null && PyProxy.class.isAssignableFrom(javaClass)) {
+            javaClass = javaClass.getSuperclass();
+        }
+        return javaClass;
     }
 
     private static void enforce(JavaClassAuthorizer authorizer, Operation operation, String name,

@@ -108,6 +108,26 @@ public final class TypeAuthorizationScenarios {
             "class SubCallingSuper(Fixture):",
             "    def __init__(self):",
             "        Fixture.__init__(self, 4)",
+            // Python subclasses of Python subclasses: their proxies extend the proxy of the Python base.
+            "class SubSub(Sub):",
+            "    pass",
+            "class SubSubInit(Sub):",
+            "    def __init__(self):",
+            "        pass",
+            "class SubSubExplicit(Sub):",
+            "    def __init__(self):",
+            "        Fixture.__init__(self, 6)",
+            "class SubSubSuper(SubCallingSuper):",
+            "    pass",
+            "class SubSubSub(SubSub):",
+            "    pass",
+            "class ChildSub(Child):",
+            "    pass",
+            "class Task(java.lang.Runnable):",
+            "    def run(self):",
+            "        pass",
+            "class SubTask(Task):",
+            "    pass",
             // References and members resolved before the scenarios run (by "trusted" code).
             "resolved_static = Fixture.staticMethod",
             "resolved_overloaded = Fixture.overloaded",
@@ -150,6 +170,14 @@ public final class TypeAuthorizationScenarios {
             "outcome('ctor.subclass', lambda: Sub())",
             "outcome('ctor.subclassInit', lambda: SubWithInit().instanceMethod())",
             "outcome('ctor.subclassSuper', lambda: SubCallingSuper().value)",
+            "outcome('ctor.multiLevel', lambda: SubSub())",
+            "outcome('ctor.multiLevelImplicitInit', lambda: SubSubInit())",
+            "outcome('ctor.multiLevelExplicitInit', lambda: SubSubExplicit().value)",
+            "outcome('ctor.multiLevelInheritedInit', lambda: SubSubSuper().value)",
+            "outcome('ctor.threeLevels', lambda: SubSubSub())",
+            "outcome('ctor.javaSubclassSubclass', lambda: ChildSub())",
+            "outcome('ctor.interfaceOnly', lambda: Task())",
+            "outcome('ctor.interfaceOnlyMultiLevel', lambda: SubTask())",
             // Inherited static members, through a type that is not the declaring type
             "outcome('inherited.staticMethod', lambda: Child.staticMethod())",
             "outcome('inherited.field', lambda: Child.NAME)",
@@ -228,6 +256,14 @@ public final class TypeAuthorizationScenarios {
         expected.put("ctor.subclass", "ok:Sub");
         expected.put("ctor.subclassInit", "ok:instance");
         expected.put("ctor.subclassSuper", "ok:4");
+        expected.put("ctor.multiLevel", "ok:SubSub");
+        expected.put("ctor.multiLevelImplicitInit", "ok:SubSubInit");
+        expected.put("ctor.multiLevelExplicitInit", "ok:6");
+        expected.put("ctor.multiLevelInheritedInit", "ok:4");
+        expected.put("ctor.threeLevels", "ok:SubSubSub");
+        expected.put("ctor.javaSubclassSubclass", "ok:ChildSub");
+        expected.put("ctor.interfaceOnly", "ok:Task");
+        expected.put("ctor.interfaceOnlyMultiLevel", "ok:SubTask");
         expected.put("del.newAttribute", "ok:deleted");
         expected.put("inherited.constructor", "ok:" + simple + "Child");
         expected.put("inherited.field", "ok:field");
