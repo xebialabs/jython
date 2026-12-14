@@ -39,6 +39,9 @@ public class PyReflectedConstructor extends PyReflectedFunction {
         Object method = null;
         boolean consumes_keywords = false;
         PyObject[] allArgs = null;
+        if (nargs > 0) {
+            JavaClassAccess.authorizeConstruction(argslist[0].declaringClass);
+        }
         // Check for a matching constructor to call
         if (nargs > 0) { // PyArgsKeywordsCall signature, if present, is the first
             if (argslist[0].matches(null, args, keywords, callData)) {
@@ -90,6 +93,7 @@ public class PyReflectedConstructor extends PyReflectedFunction {
             throw Py.TypeError("self invalid - must be a Java subclass [self=" + self + "]");
         }
         Class<?> declaringClass = argslist[0] == null ? null : argslist[0].declaringClass;
+        JavaClassAccess.authorizeConstruction(declaringClass);
         // If the declaring class is a pure Java type but we're instantiating a Python proxy,
         // grab the proxy version of the constructor to instantiate the proper type
         if ((declaringClass == null || !PyProxy.class.isAssignableFrom(declaringClass))

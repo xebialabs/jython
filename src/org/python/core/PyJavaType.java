@@ -184,6 +184,20 @@ public class PyJavaType extends PyType {
     // Java types are ok with things being added and removed from their dicts as long as there isn't
     @Override
     void type___setattr__(String name, PyObject value) {
+        JavaClassAccess.authorizeTypeModification(this, name);
+        setTypeAttribute(name, value);
+    }
+
+    /**
+     * Methods Jython adds while building this type are not a modification by a script, so they are not authorized.
+     */
+    @Override
+    public void addMethod(PyBuiltinMethod meth) {
+        PyMethodDescr pmd = meth.makeDescriptor(this);
+        setTypeAttribute(pmd.getName(), pmd);
+    }
+
+    private void setTypeAttribute(String name, PyObject value) {
         PyObject field = lookup(name);
         // If we have a static field that takes this, go with that
         if (field != null) {
@@ -212,6 +226,7 @@ public class PyJavaType extends PyType {
 
     @Override
     void type___delattr__(String name) {
+        JavaClassAccess.authorizeTypeModification(this, name);
         PyObject field = lookup(name);
         if (field == null) {
             throw Py.NameError("attribute not found: " + name);
